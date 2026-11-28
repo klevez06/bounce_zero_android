@@ -23,6 +23,7 @@ import android.view.WindowManager;
 public final class GameActivity extends Activity implements GamepadView.ButtonListener {
 
     private BounceSurfaceView surfaceView;
+    private BounceRenderer renderer;
     private GamepadView gamepad;
     private boolean gameStarted = false;
 
@@ -113,6 +114,9 @@ public final class GameActivity extends Activity implements GamepadView.ButtonLi
     protected void onDestroy() {
         super.onDestroy();
         if (gameStarted) {
+            // nativeStop() просит нативный код освободить GL-ресурсы.
+            // Это делается в потоке GLSurfaceView, поэтому даём ему
+            // несколько кадров на обработку запроса.
             BounceNative.nativeStop();
             gameStarted = false;
         }
@@ -129,7 +133,17 @@ public final class GameActivity extends Activity implements GamepadView.ButtonLi
         BounceNative.nativeSetFilesDir(getFilesDir().getAbsolutePath());
         BounceNative.nativeSetLanguage(BounceNative.resolveLanguage(this));
 
-        surfaceView.setRenderer(new BounceRenderer());
+        renderer = new BounceRenderer();
+        // Каждый кадр: нативный код обновляет игру и рисует кадр.
+        // Это происходит в потоке GLSurfaceView, владеющем GL-контекстом.
+        renderer.setFrameCallback(new BounceRenderer.FrameCallback() {
+            @Override
+            public void onFrame() {
+                BounceNative.nativeRenderFrame();
+            }
+        });
+
+        surfaceView.setRenderer(renderer);
         surfaceView.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
 
         BounceNative.nativeStart();
@@ -174,17 +188,9 @@ public final class GameActivity extends Activity implements GamepadView.ButtonLi
         BounceSurfaceView(GameActivity ctx) {
             super(ctx);
             setEGLContextClientVersion(2);
-            // 8888 + depth нужен для FBO
+            // 8888 + depth нужен для offscreen FBO
             setEGLConfigChooser(8, 8, 8, 8, 16, 0);
             setPreserveEGLContextOnPause(true);
-        }
-
-        @Override
-        public void onSizeChanged(int w, int h, int oldw, int oldh) {
-            super.onSizeChanged(w, h, oldw, oldh);
-            // Сообщаем нативному коду новый размер поверхности,
-            // чтобы игра адаптировала масштаб под экран телефона.
-            BounceNative.nativeSurfaceChanged(w, h);
         }
     }
 }

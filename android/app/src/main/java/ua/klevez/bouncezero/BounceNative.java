@@ -37,7 +37,9 @@ public final class BounceNative {
     public static native void nativeStop();
     public static native void nativePause();
     public static native void nativeResume();
+    public static native void nativeSurfaceCreated();
     public static native void nativeSurfaceChanged(int width, int height);
+    public static native void nativeRenderFrame();
     public static native void nativeSetButton(int mask, boolean down);
     public static native void nativeHandleKey(int keycode, int action);
 

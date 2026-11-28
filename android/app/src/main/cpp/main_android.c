@@ -5,10 +5,12 @@
 //  - переменный тик для меню (полная частота рендера)
 //  - рендер каждый кадр.
 //
-// Отличия от PSP:
+// Архитектурные отличия от PSP:
+//  - GL-контекст принадлежит потоку GLSurfaceView, поэтому и игровой
+//    цикл выполняется в нём (вызов из onDrawFrame). Это исключает
+//    гонки за GL-ресурсы.
 //  - нет PSP-колбэков (HOME), выход обрабатывается из Java
 //  - время берётся из clock_gettime(CLOCK_MONOTONIC)
-//  - цикл крутится в отдельном потоке, вызванном из Java
 
 #include "platform.h"
 #include "game.h"
@@ -18,7 +20,6 @@
 #include "types.h"
 
 #include <android/log.h>
-#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -41,19 +42,26 @@ void gfx_draw_number(int x, int y, int number, u32 color);
 int  gfx_measure_number(int number);
 void gfx_set_surface_size(int w, int h);
 
-void tex_load_all_assets(void);
+// ------------------------------------------------------------------
+// Состояние
+// ------------------------------------------------------------------
 
-// Состояние потока
-static pthread_t  s_thread;
-static volatile bool s_running = false;
-static volatile bool s_paused = false;
+static volatile bool s_initialized = false;  // GL-ресурсы созданы
+static volatile bool s_running = false;       // игра идёт
+static volatile bool s_paused = false;        // свёрнута
 static volatile bool s_exit_requested = false;
-static volatile bool s_surface_ready = false;
+static volatile bool s_stop_pending = false;  // ждём освобождения GL в GL-потоке
+static volatile bool s_finished = false;      // ресурсы освобождены
 
-static int s_pending_w = 0;
-static int s_pending_h = 0;
+static int s_surface_w = 0;
+static int s_surface_h = 0;
 
 static char s_files_dir[512] = {0};
+
+// Аккумулятор фиксированного тика
+static unsigned long long s_prev_time_ms = 0;
+static int s_physics_time_acc_ms = 0;
+static GameState s_prev_state = STATE_SPLASH_NOKIA;
 
 // ------------------------------------------------------------------
 // Время
@@ -109,22 +117,22 @@ void platform_request_exit(void) {
 }
 
 // ------------------------------------------------------------------
-// Игровой цикл
+// Инициализация (вызывается из GL-потока, когда контекст готов)
 // ------------------------------------------------------------------
 
-static void* game_thread(void* arg) {
-    (void)arg;
-
-    __android_log_print(ANDROID_LOG_INFO, "bounce", "Game thread started");
-
-    // Ждём готовности GL-поверхности
-    while (!s_surface_ready && s_running) {
-        usleep(5000);
+void android_surface_created(void) {
+    if (s_initialized) {
+        // Контекст был пересоздан (например, после нехватки памяти) -
+        // нужно переинициализировать GL-ресурсы.
+        gfx_shutdown();
+        s_initialized = false;
     }
-    if (!s_running) return NULL;
 
     gfx_init();
-    gfx_set_surface_size(s_pending_w, s_pending_h);
+
+    if (s_surface_w > 0 && s_surface_h > 0) {
+        gfx_set_surface_size(s_surface_w, s_surface_h);
+    }
 
     input_init();
 
@@ -136,115 +144,143 @@ static void* game_thread(void* arg) {
     save_init();
     game_init();
 
-    unsigned long long prev_time_ms = platform_time_ms();
-    int physics_time_acc_ms = 0;
-    GameState prev_state = g_game.state;
+    s_prev_time_ms = platform_time_ms();
+    s_physics_time_acc_ms = 0;
+    s_prev_state = g_game.state;
+    s_initialized = true;
+    // Если игру ещё не запускали (nativeStart пришёл позже) - стартуем здесь.
+    // Это безопасно: GL-ресурсы готовы только в этом потоке.
+    s_running = true;
 
-    while (s_running && !s_exit_requested && g_game.state != STATE_EXIT) {
-        if (s_paused) {
-            usleep(16000);
-            prev_time_ms = platform_time_ms();
-            physics_time_acc_ms = 0;
-            continue;
+    __android_log_print(ANDROID_LOG_INFO, "bounce", "Game initialized");
+}
+
+// Вызывается из GL-потока при повороте экрана / изменении размера
+void android_surface_changed(int w, int h) {
+    s_surface_w = w;
+    s_surface_h = h;
+
+    if (s_initialized) {
+        gfx_set_surface_size(w, h);
+        // Камера пересчитывается под новый размер экрана
+        game_reset_camera();
+    }
+}
+
+// ------------------------------------------------------------------
+// Один кадр: обновление + рендер
+// (вызывается из onDrawFrame, т.е. в GL-потоке)
+// ------------------------------------------------------------------
+
+void android_render_frame(void) {
+    // Освобождение GL-ресурсов разрешено только в этом потоке.
+    // Запрос на остановку приходит из UI-потока (onDestroy).
+    if (s_stop_pending) {
+        s_stop_pending = false;
+        if (s_initialized) {
+            game_shutdown();
+            save_shutdown();
+            sound_shutdown();
+            gfx_shutdown();
+            s_initialized = false;
         }
-
-        input_update();
-
-        const game_state_handler_t* handler = game_get_state_handler(g_game.state);
-        if (!handler) break;
-
-        if (g_game.state != prev_state) {
-            const game_state_handler_t* prev_handler = game_get_state_handler(prev_state);
-            const int was_fixed = (prev_handler && prev_handler->tick_mode == GAME_TICK_FIXED);
-            const int is_fixed = (handler->tick_mode == GAME_TICK_FIXED);
-
-            // Канонично как в Java TileCanvas: stop() сбрасывает состояние
-            // таймера, start() запускает новый 30ms таймер.
-            if (was_fixed && !is_fixed) {
-                physics_time_acc_ms = 0;
-            } else if (!was_fixed && is_fixed) {
-                prev_time_ms = platform_time_ms();
-                physics_time_acc_ms = PHYSICS_DT_MS;
-            }
-
-            if (g_game.state == STATE_MENU && prev_state != STATE_MENU) {
-                save_flush();
-            }
-            input_reset_edges();
-            prev_state = g_game.state;
-        }
-
-        // === Меню и интерфейс: каждый кадр ===
-        if (handler->tick_mode == GAME_TICK_VARIABLE) {
-            game_state_update();
-        }
-        // === Физика: фиксированный тик 30 мс ===
-        else if (handler->tick_mode == GAME_TICK_FIXED) {
-            if (input_pressed(BTN_START)) {
-                g_game.saved_game_state = SAVED_GAME_IN_PROGRESS;
-                g_game.state = STATE_MENU;
-            }
-
-            unsigned long long now_ms = platform_time_ms();
-            int delta_ms = (int)(now_ms - prev_time_ms);
-            prev_time_ms = now_ms;
-
-            if (delta_ms > 200) delta_ms = 200;
-            if (delta_ms < 0) delta_ms = 0;
-
-            physics_time_acc_ms += delta_ms;
-
-            while (physics_time_acc_ms >= PHYSICS_DT_MS) {
-                game_state_update();
-                physics_time_acc_ms -= PHYSICS_DT_MS;
-
-                handler = game_get_state_handler(g_game.state);
-                if (!handler || handler->tick_mode != GAME_TICK_FIXED) {
-                    break;
-                }
-            }
-        }
-
-        // Рендеринг
-        gfx_start_frame();
-        game_state_render();
-        gfx_end_frame();
+        s_running = false;
+        s_finished = true;
+        return;
     }
 
-    game_shutdown();
-    save_shutdown();
-    sound_shutdown();
-    gfx_shutdown();
+    if (!s_initialized || !s_running || s_paused || s_exit_requested) {
+        return;
+    }
+    if (g_game.state == STATE_EXIT) {
+        s_running = false;
+        return;
+    }
 
-    __android_log_print(ANDROID_LOG_INFO, "bounce", "Game thread finished");
-    return NULL;
+    input_update();
+
+    const game_state_handler_t* handler = game_get_state_handler(g_game.state);
+    if (!handler) {
+        s_running = false;
+        return;
+    }
+
+    if (g_game.state != s_prev_state) {
+        const game_state_handler_t* prev_handler = game_get_state_handler(s_prev_state);
+        const int was_fixed = (prev_handler && prev_handler->tick_mode == GAME_TICK_FIXED);
+        const int is_fixed = (handler->tick_mode == GAME_TICK_FIXED);
+
+        // Канонично как в Java TileCanvas: stop() сбрасывает состояние
+        // таймера, start() запускает новый 30ms таймер.
+        if (was_fixed && !is_fixed) {
+            s_physics_time_acc_ms = 0;
+        } else if (!was_fixed && is_fixed) {
+            s_prev_time_ms = platform_time_ms();
+            s_physics_time_acc_ms = PHYSICS_DT_MS;
+        }
+
+        if (g_game.state == STATE_MENU && s_prev_state != STATE_MENU) {
+            save_flush();
+        }
+        input_reset_edges();
+        s_prev_state = g_game.state;
+    }
+
+    // === Меню и интерфейс: каждый кадр ===
+    if (handler->tick_mode == GAME_TICK_VARIABLE) {
+        game_state_update();
+    }
+    // === Физика: фиксированный тик 30 мс ===
+    else if (handler->tick_mode == GAME_TICK_FIXED) {
+        if (input_pressed(BTN_START)) {
+            g_game.saved_game_state = SAVED_GAME_IN_PROGRESS;
+            g_game.state = STATE_MENU;
+        }
+
+        unsigned long long now_ms = platform_time_ms();
+        int delta_ms = (int)(now_ms - s_prev_time_ms);
+        s_prev_time_ms = now_ms;
+
+        if (delta_ms > 200) delta_ms = 200;
+        if (delta_ms < 0) delta_ms = 0;
+
+        s_physics_time_acc_ms += delta_ms;
+
+        while (s_physics_time_acc_ms >= PHYSICS_DT_MS) {
+            game_state_update();
+            s_physics_time_acc_ms -= PHYSICS_DT_MS;
+
+            handler = game_get_state_handler(g_game.state);
+            if (!handler || handler->tick_mode != GAME_TICK_FIXED) {
+                break;
+            }
+        }
+    }
+
+    // === Рендер ===
+    gfx_start_frame();
+    game_state_render();
+    gfx_end_frame();
 }
 
 // ------------------------------------------------------------------
 // API для JNI
 // ------------------------------------------------------------------
 
-int android_start_game(void) {
-    if (s_running) return 0;
-
-    s_running = true;
+void android_start_game(void) {
     s_exit_requested = false;
     s_paused = false;
-
-    if (pthread_create(&s_thread, NULL, game_thread, NULL) != 0) {
-        __android_log_print(ANDROID_LOG_ERROR, "bounce",
-                            "Failed to create game thread");
-        s_running = false;
-        return -1;
-    }
-    return 0;
+    // Если GL-ресурсы уже созданы (surfaceCreated успел раньше) -
+    // начинаем игру. Иначе она стартует в android_surface_created.
+    s_running = true;
 }
 
 void android_stop_game(void) {
-    if (!s_running) return;
+    // Вызывается из UI-потока. GL-ресурсы нельзя удалять здесь:
+    // освобождение отложено до GL-потока (android_render_frame).
     s_running = false;
     s_exit_requested = true;
-    pthread_join(s_thread, NULL);
+    s_stop_pending = true;
 }
 
 void android_pause_game(void) {
@@ -253,15 +289,9 @@ void android_pause_game(void) {
 
 void android_resume_game(void) {
     s_paused = false;
-}
-
-void android_surface_changed(int w, int h) {
-    s_pending_w = w;
-    s_pending_h = h;
-    s_surface_ready = true;
-    if (s_running) {
-        gfx_set_surface_size(w, h);
-    }
+    // После паузы сбрасываем таймер, чтобы физика не "прыгнула"
+    s_prev_time_ms = platform_time_ms();
+    s_physics_time_acc_ms = 0;
 }
 
 // Нажатие экранной кнопки
@@ -270,7 +300,6 @@ void android_set_button(unsigned int mask, int down) {
 }
 
 // Обработка аппаратной клавиатуры
-// keycode - Android KeyEvent код
 void android_handle_key(int keycode, int action) {
     unsigned int mask = 0;
     bool down = (action == 1); // ACTION_DOWN == 1
@@ -285,13 +314,12 @@ void android_handle_key(int keycode, int action) {
         case 82: mask = BTN_CROSS;   break;      // KEYCODE_SPACE
         case 96: mask = BTN_START;   break;      // KEYCODE_BUTTON_START
         case 97: mask = BTN_SELECT;  break;      // KEYCODE_BUTTON_SELECT
-        case 99: mask = BTN_LEFT;    break;      // KEYCODE_BUTTON_L1
-        case 100: mask = BTN_RIGHT;  break;      // KEYCODE_BUTTON_R1
+        case 99: mask = BTN_LTRIGGER; break;     // KEYCODE_BUTTON_L1
+        case 100: mask = BTN_RTRIGGER; break;    // KEYCODE_BUTTON_R1
         case 104: mask = BTN_CIRCLE; break;      // KEYCODE_BUTTON_A
         case 105: mask = BTN_SQUARE; break;      // KEYCODE_BUTTON_B
-        case 106: mask = BTN_TRIANGLE; break;   // KEYCODE_BUTTON_X
+        case 106: mask = BTN_TRIANGLE; break;    // KEYCODE_BUTTON_X
         case 107: mask = BTN_CIRCLE; break;      // KEYCODE_BUTTON_Y
-        case 62:  mask = BTN_RTRIGGER; break;    // KEYCODE_SPACE (alt)
         default: return;
     }
 

@@ -15,7 +15,9 @@ int  android_start_game(void);
 void android_stop_game(void);
 void android_pause_game(void);
 void android_resume_game(void);
+void android_surface_created(void);
 void android_surface_changed(int w, int h);
+void android_render_frame(void);
 void android_set_button(unsigned int mask, int down);
 void android_handle_key(int keycode, int action);
 void android_set_files_dir(const char* path);
@@ -86,10 +88,23 @@ Java_ua_klevez_bouncezero_BounceNative_nativeResume(JNIEnv* env, jobject thiz) {
 }
 
 JNIEXPORT void JNICALL
+Java_ua_klevez_bouncezero_BounceNative_nativeSurfaceCreated(JNIEnv* env, jobject thiz) {
+    (void)env; (void)thiz;
+    android_surface_created();
+}
+
+JNIEXPORT void JNICALL
 Java_ua_klevez_bouncezero_BounceNative_nativeSurfaceChanged(JNIEnv* env, jobject thiz,
                                                               jint width, jint height) {
     (void)env; (void)thiz;
     android_surface_changed((int)width, (int)height);
+}
+
+// Вызывается из onDrawFrame - выполняет обновление и рендер кадра
+JNIEXPORT void JNICALL
+Java_ua_klevez_bouncezero_BounceNative_nativeRenderFrame(JNIEnv* env, jobject thiz) {
+    (void)env; (void)thiz;
+    android_render_frame();
 }
 
 JNIEXPORT void JNICALL
