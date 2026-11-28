@@ -11,7 +11,7 @@
 Полностью нативный порт под Android (C + OpenGL ES 2.0, без webview и обёрток)
 лежит в каталоге [`android/`](android/) — см. [android/README.md](android/README.md).
 
-Готовый APK: **[BounceZero-Android-v1.0.apk](https://github.com/klevez06/bounce_zero_android/releases/download/android-v1.0/BounceZero-Android-v1.0.apk)**
+Готовый APK: **[BounceZero-Android-v1.1.apk](https://github.com/klevez06/bounce_zero_android/releases/download/android-v1.1/BounceZero-Android-v1.1.apk)**
 
 
 ## Скриншоты
