@@ -477,8 +477,8 @@ static void level_select_render(void) {
                 graphics_draw_rect(x - 5, y - 5, cell_width, cell_height, COLOR_SELECTION_BG);
             }
 
-            // Номер уровня
-            char level_text[4];
+            // Номер уровня (достаточно места для любого int)
+            char level_text[16];
             snprintf(level_text, sizeof(level_text), "%d", level);
 
             u32 color = (level == g_game.selected_level) ? COLOR_TEXT_SELECTED : COLOR_TEXT_NORMAL;

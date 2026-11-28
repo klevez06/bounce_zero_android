@@ -83,9 +83,6 @@ typedef struct {
     int w, h;
 } Canvas;
 
-// Глобальный холст
-static Canvas s_canvas;
-
 void gfx_init(void) {}
 void gfx_shutdown(void) {}
 void gfx_start_frame(void) { s_draw_calls = 0; }
@@ -187,7 +184,6 @@ typedef struct {
     uint32_t color;
 } SoftVertex;
 
-static SoftVertex s_soft_verts[4096];
 static int s_soft_vert_count = 0;
 static texture_t* s_soft_tex = NULL;
 

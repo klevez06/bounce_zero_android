@@ -586,9 +586,9 @@ void gfx_flush_batch(void) {
 
 void gfx_bind_texture(texture_t* tex) {
     if (!tex) return;
-    if (s_bound_tex != (GLuint)tex->gl_tex) {
+    if (s_bound_tex != tex->gl_tex) {
         gfx_flush_batch();
-        s_bound_tex = (GLuint)tex->gl_tex;
+        s_bound_tex = tex->gl_tex;
     }
 }
 

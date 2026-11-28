@@ -38,38 +38,6 @@ static int            s_path_cache_count = 0;
 // работает через AAssetManager (JNI) - см. android_assets.c
 extern FILE* platform_fopen_assets(const char* path, const char* mode);
 
-typedef struct {
-    unsigned char* data;
-    int size;
-    int pos;
-} MemoryBuffer;
-
-static int read_func(void* user, char* data, int size) {
-    MemoryBuffer* buf = (MemoryBuffer*)user;
-    if (!buf || !data) return 0;
-
-    int available = buf->size - buf->pos;
-    if (available <= 0) return 0;
-    if (size > available) size = available;
-
-    memcpy(data, buf->data + buf->pos, (size_t)size);
-    buf->pos += size;
-    return size;
-}
-
-static void skip_func(void* user, int size) {
-    MemoryBuffer* buf = (MemoryBuffer*)user;
-    if (!buf) return;
-    buf->pos += size;
-    if (buf->pos > buf->size) buf->pos = buf->size;
-}
-
-static int eof_func(void* user) {
-    MemoryBuffer* buf = (MemoryBuffer*)user;
-    if (!buf) return 1;
-    return buf->pos >= buf->size;
-}
-
 // ------------------------------------------------------------------
 // Загрузка
 // ------------------------------------------------------------------
@@ -105,11 +73,6 @@ texture_t* tex_load(const char* path) {
         return NULL;
     }
     fclose(f);
-
-    MemoryBuffer membuf;
-    membuf.data = file_data;
-    membuf.size = (int)size;
-    membuf.pos = 0;
 
     int w = 0, h = 0, comp = 0;
     stbi_uc* pixels = stbi_load_from_memory(file_data, (int)size, &w, &h, &comp, 4);

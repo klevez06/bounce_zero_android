@@ -16,6 +16,11 @@
 // используется локальная заглушка (см. tools/host_test/).
 #ifndef HOST_TEST
 #include <android/log.h>
+#include <GLES2/gl2.h>
+#else
+// Хост-тестхарнесс не имеет GL-контекста, но типы GL нужны для
+// совместимости структур (texture_t и т.п.).
+typedef unsigned int GLuint;
 #endif
 
 #ifdef __cplusplus
@@ -61,7 +66,7 @@ typedef struct texture_t_s {
     int    actual_height; // реальная высота изображения
     int    format;        // формат (для совместимости, всегда RGBA8888)
     int    is_vram;       // 0 - текстура в RAM
-    int    gl_tex;        // GL texture id
+    GLuint gl_tex;        // GL texture id
 } texture_t;
 
 typedef struct {
