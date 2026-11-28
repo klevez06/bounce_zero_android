@@ -45,14 +45,18 @@ public final class GameActivity extends Activity implements GamepadView.ButtonLi
         gamepad = new GamepadView(this);
         gamepad.setButtonListener(this);
 
+        // Сначала игровой View, потом оверлей геймпада.
+        // Порядок важен: setContentView() удаляет все ранее добавленные
+        // в content view дочерние View, поэтому addContentView() должен
+        // вызываться после него, иначе оверлей исчезнет.
+        setContentView(surfaceView);
+
         // Gamepad поверх игрового View (как overlay)
         android.view.ViewGroup.LayoutParams padLp =
                 new android.view.ViewGroup.LayoutParams(
                         android.view.ViewGroup.LayoutParams.MATCH_PARENT,
                         android.view.ViewGroup.LayoutParams.MATCH_PARENT);
         addContentView(gamepad, padLp);
-
-        setContentView(surfaceView);
 
         // Инициализация нативного движка
         initNative();
@@ -64,6 +68,16 @@ public final class GameActivity extends Activity implements GamepadView.ButtonLi
 
     private void applyImmersiveMode() {
         Window window = getWindow();
+
+        // Рисуем под вырезом камеры - иначе система добавляет чёрные
+        // поля по краям экрана.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams lp = window.getAttributes();
+            lp.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams
+                            .LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            window.setAttributes(lp);
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             WindowInsetsController c = window.getInsetsController();

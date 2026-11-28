@@ -85,6 +85,8 @@ public final class GamepadView extends View {
         // Игровой View не должен перехватывать фокус клавиатуры
         setFocusable(false);
         setFocusableInTouchMode(false);
+        // Фон должен быть прозрачным, иначе оверлей закроет игру.
+        setBackgroundColor(Color.TRANSPARENT);
     }
 
     public void setButtonListener(ButtonListener l) {

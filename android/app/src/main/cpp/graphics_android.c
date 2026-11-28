@@ -77,6 +77,8 @@ static GLuint s_fbo_depth = 0;
 
 // GL-локация униформамы "uv уже нормализованы" (1 - да, 0 - нет).
 static GLint   s_uniform_uv_normalized = -1;
+// GL-локация униформы "текстура - маска" (1 - одноканальная маска шрифта).
+static GLint   s_uniform_mask_mode = -1;
 
 // Текущая привязанная текстура (для батчинга)
 static GLuint s_bound_tex = 0;
@@ -137,6 +139,7 @@ static const char* FRAGMENT_SHADER =
     "uniform int u_use_tex;\n"
     "uniform vec2 u_texture_size;\n"
     "uniform int u_uv_normalized;\n"
+    "uniform int u_mask_mode;\n"
     "void main() {\n"
     "    if (u_use_tex == 1) {\n"
     "        // UV приходят в пикселях атласа, а texture2D ждёт 0..1.\n"
@@ -145,9 +148,19 @@ static const char* FRAGMENT_SHADER =
     "        vec2 uv = v_uv;\n"
     "        if (u_uv_normalized == 0) uv = v_uv / u_texture_size;\n"
     "        vec4 t = texture2D(u_tex, uv);\n"
-    "        // Отсечение полностью прозрачных пикселей (аналог GU_ALPHA_TEST)\n"
-    "        if (t.a < 0.004) discard;\n"
-    "        gl_FragColor = t * v_color;\n"
+    "        if (u_mask_mode == 1) {\n"
+    "            // Шрифт CBMF: текстура одноканальная (GL_LUMINANCE),\n"
+    "            // маска глифа лежит в красном канале, а альфа всегда 1.\n"
+    "            // Поэтому берём маску из .r и красим ею цвет текста.\n"
+    "            float mask = t.r;\n"
+    "            if (mask < 0.004) discard;\n"
+    "            gl_FragColor = vec4(v_color.rgb * mask, v_color.a * mask);\n"
+    "        } else {\n"
+    "            // Обычная RGBA-текстура спрайта.\n"
+    "            // Отсечение полностью прозрачных пикселей (аналог GU_ALPHA_TEST)\n"
+    "            if (t.a < 0.004) discard;\n"
+    "            gl_FragColor = t * v_color;\n"
+    "        }\n"
     "    } else {\n"
     "        gl_FragColor = v_color;\n"
     "    }\n"
@@ -287,6 +300,7 @@ void gfx_init(void) {
     s_uniform_use_tex       = glGetUniformLocation(s_program, "u_use_tex");
     s_uniform_texture_size  = glGetUniformLocation(s_program, "u_texture_size");
     s_uniform_uv_normalized = glGetUniformLocation(s_program, "u_uv_normalized");
+    s_uniform_mask_mode = glGetUniformLocation(s_program, "u_mask_mode");
 
     // VBO для батча
     glGenBuffers(1, &s_vbo);
@@ -487,6 +501,7 @@ void gfx_end_frame(void) {
     glUniform1i(s_uniform_tex, 0);
     // UV блита уже в диапазоне 0..1 - нормализация не нужна.
     glUniform1i(s_uniform_uv_normalized, 1);
+    glUniform1i(s_uniform_mask_mode, 0);
     glUniform2f(s_uniform_texture_size, (float)s_virtual_w, (float)s_virtual_h);
 
     glActiveTexture(GL_TEXTURE0);
@@ -575,6 +590,7 @@ void gfx_flush_batch(void) {
     // Спрайты задают UV в пикселях атласа - шейдер нормализует их
     // по размеру привязанной текстуры.
     glUniform1i(s_uniform_uv_normalized, 0);
+    glUniform1i(s_uniform_mask_mode, 0);
     glUniform2f(s_uniform_texture_size, s_bound_tex_w, s_bound_tex_h);
 
     if (s_bound_tex) {
@@ -702,6 +718,8 @@ void gfx_draw_glyph_batch(GLuint tex, const void* verts, int vert_count) {
     glUniform1i(s_uniform_tex, 0);
     // Глифы уже нормированы (cbmf_gl.c делит UV на размер текстуры).
     glUniform1i(s_uniform_uv_normalized, 1);
+    // Текстура глифов одноканальная (GL_LUMINANCE) - маска в .r.
+    glUniform1i(s_uniform_mask_mode, 1);
     glUniform2f(s_uniform_texture_size, (float)s_virtual_w, (float)s_virtual_h);
 
     glActiveTexture(GL_TEXTURE0);

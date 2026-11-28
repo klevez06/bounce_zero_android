@@ -68,3 +68,27 @@ target_compile_options(gl_uv_test PRIVATE
 
 target_link_libraries(gl_uv_test m)
 
+# ------------------------------------------------------------------
+# Тест растровой маски шрифта CBMF
+#
+# Проверяет, что маска глифа неоднородна и что шейдер в режиме маски
+# (u_mask_mode) берёт альфу из канала .r, а не из .a - у одноканальной
+# текстуры GL_LUMINANCE альфа всегда равна 1.
+# ------------------------------------------------------------------
+add_executable(font_mask_test
+    ${CMAKE_CURRENT_SOURCE_DIR}/font_mask_test.c
+    ${GAME_SRC_DIR}/cbmf.c
+)
+
+target_include_directories(font_mask_test PRIVATE
+    ${CURRENT_SOURCE_DIR}
+    ${GAME_SRC_DIR}
+)
+
+target_compile_options(font_mask_test PRIVATE
+    -O1 -g -Wall -Wno-unused-parameter -Wno-unused-function
+)
+
+target_link_libraries(font_mask_test m)
+
+
