@@ -16,12 +16,12 @@
 
 Готовая сборка выложена в релиз GitHub:
 
-**[BounceZero-Android-v1.1.apk](https://github.com/klevez06/bounce_zero_android/releases/download/android-v1.1/BounceZero-Android-v1.1.apk)**
+**[BounceZero-Android-v1.2.apk](https://github.com/klevez06/bounce_zero_android/releases/download/android-v1.2/BounceZero-Android-v1.2.apk)**
 
 Контрольная сумма (`.sha256` прилагается к релизу):
 
 ```
-b863548bcd4f474ae030640141c1ee4832466b4f9c96883349d316f1f7c8ed73  BounceZero-Android-v1.1.apk
+ef08562ea5a2ea36b2fd3c091fcb16eebd64e125276e8e5abc25d44e3d3a5187  BounceZero-Android-v1.2.apk
 ```
 
 Это debug-сборка — при установке нужно разрешить «Установку неизвестных
@@ -108,9 +108,17 @@ GL, в отличие от PSP, ожидает нормализованные UV
 * **Глифы шрифта** (`cbmf_gl.c`) — UV уже нормированы делением на
   размер текстуры глифа (`u_uv_normalized = 1`).
 
+Кроме того, текстура шрифта **одноканальная** (`GL_LUMINANCE`): маска
+глифа лежит в красном канале, а альфа всегда равна 1. Поэтому шейдер
+работает с ней в отдельном режиме `u_mask_mode = 1` — берёт маску из
+`.r` и красит ею цвет текста. Для обычных RGBA-спрайтов
+`u_mask_mode = 0`.
+
 Если забыть про нормализацию, `GL_CLAMP_TO_EDGE` обрежет все UV больше 1
 до края атласа, и все спрайты рисуются одним растянутым пикселем.
-Это проверяется тестом `tools/host_test/gl_uv_test.c`.
+Если забыть про `u_mask_mode`, текст отобразится некорректно.
+Это проверяется тестами `tools/host_test/gl_uv_test.c` и
+`tools/host_test/font_mask_test.c`.
 
 ---
 
@@ -243,6 +251,15 @@ cmake --build build -j4
 Он повторяет вычисления шейдера на настоящем атласе тайлов и
 проверяет, что каждый тайл сэмплится из своей ячейки (а также что
 старый вариант без нормализации давал бы неверный пиксель).
+
+Есть и тест маски шрифта:
+
+```bash
+./build/font_mask_test ../../android/app/src/main/assets
+```
+
+Он проверяет, что маска глифа CBMF неоднородна (буква не сплошной
+блок) и что режим маски шейдера даёт правильную альфу.
 
 ---
 
