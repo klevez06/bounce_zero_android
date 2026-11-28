@@ -1,16 +1,26 @@
-backup/
-original_code/
-release/
-media/
+# --- Android ---
+android/.gradle/
+android/build/
+android/app/build/
+android/app/.cxx/
+android/local.properties
+android/.idea/
+android/captures/
+*.iml
 
-bounce_save.dat
+# --- Инструменты сборки ---
+tools/host_test/build/
 
-
-
-.vscode/
-.claude/
-
+# --- PSP (оригинальная сборка) ---
 src/*.o
 src/*.d
-
 PARAM.SFO
+EBOOT.PBP
+release/
+backup/
+bounce_save.dat
+
+# --- Прочее ---
+.vscode/
+.claude/
+.DS_Store

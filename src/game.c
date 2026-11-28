@@ -76,26 +76,65 @@ static int s_currentCameraY = CAMERA_UNINITIALIZED;
 // HUD размеры
 #define HUD_HEIGHT 17               // Высота HUD: 2+12+2px синяя полоса + 1px разделитель
 
+// Размер видимой области экрана в виртуальных пикселях.
+// В Android-порте он зависит от соотношения сторон дисплея.
+static void game_get_view_size(int* outWidth, int* outHeight) {
+    int viewWidth  = SCREEN_WIDTH;
+    int viewHeight = SCREEN_HEIGHT;
+#ifdef BOUNCE_ANDROID
+    {
+        float vx, vy, vw, vh;
+        gfx_get_visible_area(&vx, &vy, &vw, &vh);
+        if (vw > 1.0f) viewWidth  = (int)(vw + 0.5f);
+        if (vh > 1.0f) viewHeight = (int)(vh + 0.5f);
+    }
+#endif
+    *outWidth = viewWidth;
+    *outHeight = viewHeight;
+}
+
 // Проверка является ли уровень маленьким (ниже игровой области по высоте)
 // Такие уровни центрируются по вертикали без мертвой зоны камеры
 static inline bool is_level_small(void) {
-    int gameAreaHeight = SCREEN_HEIGHT - HUD_HEIGHT;
+    int vw, vh;
+    game_get_view_size(&vw, &vh);
+    int gameAreaHeight = vh - HUD_HEIGHT;
     return (g_level.height * TILE_SIZE) < gameAreaHeight;
 }
 
 // Получить смещение камеры для вертикального центрирования маленького уровня
 // Возвращает отрицательное значение для центрирования уровня в игровой области
 static inline int get_center_offset(void) {
+    int vw, vh;
+    game_get_view_size(&vw, &vh);
     int levelPixelHeight = g_level.height * TILE_SIZE;
-    int gameAreaHeight = SCREEN_HEIGHT - HUD_HEIGHT;
+    int gameAreaHeight = vh - HUD_HEIGHT;
     return -(gameAreaHeight - levelPixelHeight) / 2;
 }
 
 // Единственный расчет камеры для игровой логики и рендера.
+//
+// В Android-порте видимая область виртуального экрана зависит от
+// соотношения сторон дисплея (см. gfx_get_visible_area). Камера должна
+// центрировать игрока именно в ВИДИМОЙ части, иначе на широких
+// экранах мяч окажется за пределами обрезанной области.
 static void game_calculate_camera(int* outCameraX, int* outCameraY) {
     Player* player = &g_game.player;
-    int gameAreaHeight = SCREEN_HEIGHT - HUD_HEIGHT;
-    int cameraX = player->xPos - SCREEN_WIDTH / 2;
+
+    // Размер видимой области игрового поля (в виртуальных пикселях).
+    int viewWidth  = SCREEN_WIDTH;
+    int viewHeight = SCREEN_HEIGHT;
+#ifdef BOUNCE_ANDROID
+    {
+        float vx, vy, vw, vh;
+        gfx_get_visible_area(&vx, &vy, &vw, &vh);
+        if (vw > 1.0f) viewWidth  = (int)(vw + 0.5f);
+        if (vh > 1.0f) viewHeight = (int)(vh + 0.5f);
+    }
+#endif
+
+    int gameAreaHeight = viewHeight - HUD_HEIGHT;
+    int cameraX = player->xPos - viewWidth / 2;
 
     if (s_currentCameraY == CAMERA_UNINITIALIZED) {
         s_currentCameraY = player->yPos - gameAreaHeight / 2;
@@ -114,7 +153,7 @@ static void game_calculate_camera(int* outCameraX, int* outCameraY) {
     }
 
     int cameraY = s_currentCameraY;
-    int maxCameraX = g_level.width * TILE_SIZE - SCREEN_WIDTH;
+    int maxCameraX = g_level.width * TILE_SIZE - viewWidth;
     int maxCameraY = g_level.height * TILE_SIZE - gameAreaHeight;
 
     if (cameraX < 0) cameraX = 0;

@@ -127,9 +127,22 @@ typedef enum {
 // Маска направлений движения (битовая комбинация MoveDirection)
 typedef uint8_t MoveMask;
 
-// Размеры игрового поля
+// Размеры игрового поля.
+//
+// В PSP-сборке это фиксированное разрешение 480x272.
+// В Android-порте разрешение экрана телефона может быть любым, поэтому
+// размер виртуального экрана вычисляется при старте/смене ориентации
+// (см. gfx_set_surface_size) и хранится в переменных.
+//
+#ifdef BOUNCE_ANDROID
+extern int g_virtual_width;
+extern int g_virtual_height;
+#define SCREEN_WIDTH  (g_virtual_width)
+#define SCREEN_HEIGHT (g_virtual_height)
+#else
 #define SCREEN_WIDTH 480
 #define SCREEN_HEIGHT 272
+#endif
 
 // Игровые ограничения
 #define MAX_LEVEL 11            // Максимальный номер уровня

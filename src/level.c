@@ -10,7 +10,14 @@
 #include <stdlib.h>
 #include <stdbool.h>
 #include <stdint.h>
+
+// PSP-сборке нужен pspkernel.h для sceKernelDcacheWritebackRange,
+// Android-сборке - общий платформенный слой (util_close_file и др.).
+#ifdef BOUNCE_ANDROID
+#include "platform.h"
+#else
 #include <pspkernel.h>  // Для sceKernelDcacheWritebackRange
+#endif
 
 // Статические переменные для респауна (как в оригинальном Java коде)
 static int s_respawn_x = 0, s_respawn_y = 0;
@@ -134,29 +141,29 @@ static int level_read_file_to_buffer(const char* filename, unsigned char** out_d
     if (!file) return 0;
 
     if (fseek(file, 0, SEEK_END) != 0) {
-        fclose(file);
+        util_close_file(file);
         return 0;
     }
 
     long fileSize = ftell(file);
     if (fileSize < 8 || fileSize > 0x7FFFFFFF) {
-        fclose(file);
+        util_close_file(file);
         return 0;
     }
 
     if (fseek(file, 0, SEEK_SET) != 0) {
-        fclose(file);
+        util_close_file(file);
         return 0;
     }
 
     unsigned char* buffer = (unsigned char*)malloc((size_t)fileSize);
     if (!buffer) {
-        fclose(file);
+        util_close_file(file);
         return 0;
     }
 
     size_t bytesRead = fread(buffer, 1, (size_t)fileSize, file);
-    fclose(file);
+    util_close_file(file);
     if (bytesRead != (size_t)fileSize) {
         free(buffer);
         return 0;

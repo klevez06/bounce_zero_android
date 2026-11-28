@@ -1,6 +1,19 @@
 #ifndef PNG_H
 #define PNG_H
 
+// В Android-сборке (BOUNCE_ANDROID) используется адаптер из
+// src/android/png.h: определения texture_t / sprite_rect_t и
+// перечисления трансформаций приходят из platform.h.
+//
+// PSP-сборка использует оригинальный заголовок с pspgu.h.
+#ifdef BOUNCE_ANDROID
+#include "platform.h"
+// Адаптер из src/android/png.h объявляет функции с теми же именами
+// (png_load_texture_vram, png_draw_sprite и т.д.), что использует
+// игровая логика.
+#include "png_android_api.h"
+#else
+
 #include <pspgu.h>
 
 // ТОЧНАЯ КОПИЯ вашей структуры texture_t
@@ -44,7 +57,6 @@ void png_draw_sprite(texture_t* tex, sprite_rect_t* sprite, int x, int y, int w,
 void png_free_texture(texture_t* tex);
 
 
-
 typedef enum {
     PNG_TRANSFORM_IDENTITY = 0,
     PNG_TRANSFORM_ROT_90,
@@ -79,5 +91,6 @@ void png_draw_sprite_transform(texture_t* tex, sprite_rect_t* sprite,
                            int x, int y, int w, int h,
                            png_transform_t transform);
 
+#endif // BOUNCE_ANDROID
 
 #endif // PNG_H
