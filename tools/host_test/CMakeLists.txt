@@ -43,3 +43,28 @@ target_link_libraries(host_test m)
 
 # Нужны stb_image (загрузка атласа тайлов)
 
+# ------------------------------------------------------------------
+# Тест нормализации UV в GL-шейдере
+#
+# Проверяет, что UV спрайтов (в пикселях атласа) корректно
+# нормализуются перед сэмплированием в текстуру. Это ловит баг,
+# при котором шейдер передавал в texture2D() пиксельные UV без
+# нормализации - тогда GL_CLAMP_TO_EDGE отдавал крайний пиксель
+# атласа и все спрайты выглядели как один растянутый квадрат.
+# ------------------------------------------------------------------
+add_executable(gl_uv_test
+    ${CMAKE_CURRENT_SOURCE_DIR}/gl_uv_test.c
+    ${PLATFORM_SRC}/stb_image.c
+)
+
+target_include_directories(gl_uv_test PRIVATE
+    ${CURRENT_SOURCE_DIR}
+    ${PLATFORM_SRC}
+)
+
+target_compile_options(gl_uv_test PRIVATE
+    -O1 -g -Wall -Wno-unused-parameter -Wno-unused-function
+)
+
+target_link_libraries(gl_uv_test m)
+

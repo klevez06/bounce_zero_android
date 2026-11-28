@@ -75,8 +75,15 @@ static GLuint s_fbo = 0;
 static GLuint s_fbo_tex = 0;
 static GLuint s_fbo_depth = 0;
 
+// GL-локация униформамы "uv уже нормализованы" (1 - да, 0 - нет).
+static GLint   s_uniform_uv_normalized = -1;
+
 // Текущая привязанная текстура (для батчинга)
 static GLuint s_bound_tex = 0;
+// Размер привязанной текстуры в пикселях. Нужен, чтобы нормализовать
+// UV: игровой код задаёт UV в пикселях атласа, а GL ожидает 0..1.
+static float  s_bound_tex_w = 1.0f;
+static float  s_bound_tex_h = 1.0f;
 
 // Батч спрайтов.
 // Каждый спрайт раскладывается в 2 треугольника = 6 вершин.
@@ -90,6 +97,13 @@ typedef struct {
 
 static BatchVertex s_batch[MAX_SPRITES_PER_BATCH * VERTICES_PER_SPRITE];
 static int         s_batch_count = 0;
+
+// Сбрасывает привязанную текстуру и её размер (для нормализации UV).
+static void reset_bound_texture(void) {
+    s_bound_tex = 0;
+    s_bound_tex_w = 1.0f;
+    s_bound_tex_h = 1.0f;
+}
 
 // Текстуры, загруженные через tex_load (кэш GL-объектов)
 #define MAX_CACHED_TEXTURES 64
@@ -122,9 +136,15 @@ static const char* FRAGMENT_SHADER =
     "uniform sampler2D u_tex;\n"
     "uniform int u_use_tex;\n"
     "uniform vec2 u_texture_size;\n"
+    "uniform int u_uv_normalized;\n"
     "void main() {\n"
     "    if (u_use_tex == 1) {\n"
-    "        vec4 t = texture2D(u_tex, v_uv);\n"
+    "        // UV приходят в пикселях атласа, а texture2D ждёт 0..1.\n"
+    "        // Для спрайтов нормализуем по размеру привязанной текстуры;\n"
+    "        // для блита FBO UV уже в 0..1 (u_uv_normalized = 1).\n"
+    "        vec2 uv = v_uv;\n"
+    "        if (u_uv_normalized == 0) uv = v_uv / u_texture_size;\n"
+    "        vec4 t = texture2D(u_tex, uv);\n"
     "        // Отсечение полностью прозрачных пикселей (аналог GU_ALPHA_TEST)\n"
     "        if (t.a < 0.004) discard;\n"
     "        gl_FragColor = t * v_color;\n"
@@ -266,6 +286,7 @@ void gfx_init(void) {
     s_uniform_tex           = glGetUniformLocation(s_program, "u_tex");
     s_uniform_use_tex       = glGetUniformLocation(s_program, "u_use_tex");
     s_uniform_texture_size  = glGetUniformLocation(s_program, "u_texture_size");
+    s_uniform_uv_normalized = glGetUniformLocation(s_program, "u_uv_normalized");
 
     // VBO для батча
     glGenBuffers(1, &s_vbo);
@@ -284,7 +305,7 @@ void gfx_init(void) {
     // Инициализация рендерера шрифтов
     cbmf_gl_init();
 
-    s_bound_tex = 0;
+    reset_bound_texture();
     s_batch_count = 0;
 }
 
@@ -405,7 +426,7 @@ void gfx_start_frame(void) {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     s_batch_count = 0;
-    s_bound_tex = 0;
+    reset_bound_texture();
 }
 
 void gfx_end_frame(void) {
@@ -464,6 +485,8 @@ void gfx_end_frame(void) {
 
     glUniform1i(s_uniform_use_tex, 1);
     glUniform1i(s_uniform_tex, 0);
+    // UV блита уже в диапазоне 0..1 - нормализация не нужна.
+    glUniform1i(s_uniform_uv_normalized, 1);
     glUniform2f(s_uniform_texture_size, (float)s_virtual_w, (float)s_virtual_h);
 
     glActiveTexture(GL_TEXTURE0);
@@ -549,7 +572,10 @@ void gfx_flush_batch(void) {
 
     glUniform1i(s_uniform_use_tex, s_bound_tex ? 1 : 0);
     glUniform1i(s_uniform_tex, 0);
-    glUniform2f(s_uniform_texture_size, (float)s_virtual_w, (float)s_virtual_h);
+    // Спрайты задают UV в пикселях атласа - шейдер нормализует их
+    // по размеру привязанной текстуры.
+    glUniform1i(s_uniform_uv_normalized, 0);
+    glUniform2f(s_uniform_texture_size, s_bound_tex_w, s_bound_tex_h);
 
     if (s_bound_tex) {
         glActiveTexture(GL_TEXTURE0);
@@ -589,6 +615,8 @@ void gfx_bind_texture(texture_t* tex) {
     if (s_bound_tex != tex->gl_tex) {
         gfx_flush_batch();
         s_bound_tex = tex->gl_tex;
+        s_bound_tex_w = (float)(tex->width  > 0 ? tex->width  : 1);
+        s_bound_tex_h = (float)(tex->height > 0 ? tex->height : 1);
     }
 }
 
@@ -672,6 +700,8 @@ void gfx_draw_glyph_batch(GLuint tex, const void* verts, int vert_count) {
 
     glUniform1i(s_uniform_use_tex, 1);
     glUniform1i(s_uniform_tex, 0);
+    // Глифы уже нормированы (cbmf_gl.c делит UV на размер текстуры).
+    glUniform1i(s_uniform_uv_normalized, 1);
     glUniform2f(s_uniform_texture_size, (float)s_virtual_w, (float)s_virtual_h);
 
     glActiveTexture(GL_TEXTURE0);
@@ -701,7 +731,7 @@ void gfx_draw_glyph_batch(GLuint tex, const void* verts, int vert_count) {
     glDisableVertexAttribArray(s_attr_color);
     glDisable(GL_TEXTURE_2D);
 
-    s_bound_tex = 0;
+    reset_bound_texture();
 }
 
 // Кэш GL-текстур// ------------------------------------------------------------------
