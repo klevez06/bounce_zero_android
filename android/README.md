@@ -12,6 +12,23 @@
 
 ---
 
+## Готовый APK
+
+Готовая сборка выложена в релиз GitHub:
+
+**[BounceZero-Android-v1.0.apk](https://github.com/klevez06/bounce_zero_android/releases/download/android-v1.0/BounceZero-Android-v1.0.apk)**
+
+Контрольная сумма (`.sha256` прилагается к релизу):
+
+```
+e26a32bb03876f1a2cbdc0c5c7d933914afdd4fdd86450a249def42aaf0b0f16  BounceZero-Android-v1.0.apk
+```
+
+Это debug-сборка — при установке нужно разрешить «Установку неизвестных
+приложений» для источника APK.
+
+---
+
 ## Сборка
 
 ```bash

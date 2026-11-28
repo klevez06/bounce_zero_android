@@ -6,6 +6,13 @@
 Игровая логика полностью переписана на **C**, при этом используются только оригинальные игровые ассеты из версии для телефонов Nokia.  
 Проект создан в исследовательских целях, без модификации контента.
 
+## Android
+
+Полностью нативный порт под Android (C + OpenGL ES 2.0, без webview и обёрток)
+лежит в каталоге [`android/`](android/) — см. [android/README.md](android/README.md).
+
+Готовый APK: **[BounceZero-Android-v1.0.apk](https://github.com/klevez06/bounce_zero_android/releases/download/android-v1.0/BounceZero-Android-v1.0.apk)**
+
 
 ## Скриншоты
 Первый экран
